@@ -102,23 +102,32 @@ Networking/
 pip install -r requirements.txt
 ```
 
-### 3. Run the Dashboard
-To start the Streamlit dashboard:
+### 3. Run the Dashboard & Background Service
+The sniffer automatically runs as a continuous background daemon process, ensuring packet sniffing remains active even if you close the browser tab.
 
-**Standard Mode / Synthetic Demo Mode:**
+**Start the Dashboard (Auto-starts background capture on open):**
 ```bash
 streamlit run app.py
 ```
 
-**Live Interface Mode (Windows - Run as Administrator):**
-Open PowerShell as Administrator and run:
+**Manage the Background Sniffer Service via CLI:**
+```bash
+# Check service daemon status
+python service.py status
+
+# Start daemon service in background
+python service.py start --mode LIVE
+
+# Stop daemon service
+python service.py stop
+
+# Restart daemon service
+python service.py restart
+```
+
+**Live Interface Mode (Windows - Run PowerShell as Administrator):**
 ```powershell
 streamlit run app.py
-```
-
-**Live Interface Mode (Linux / macOS - Run with Sudo):**
-```bash
-sudo streamlit run app.py
 ```
 
 ---

@@ -47,10 +47,13 @@ SCAN_TYPES = {
 
 # UI Styling Tokens
 UI_THEME = {
-    "primary_color": "#00F2FE",
-    "secondary_color": "#4FACFE",
-    "bg_dark": "#0B0F19",
-    "card_bg": "#161E2E",
-    "border_color": "#232D3F",
-    "text_muted": "#8A99AD",
+    "primary_color": "#00E676",
+    "secondary_color": "#00E5FF",
+    "bg_dark": "#090D0B",
+    "sidebar_bg": "#0F1713",
+    "card_bg": "#141F1A",
+    "border_color": "#1F352B",
+    "alert_critical": "#FF3B5C",
+    "text_primary": "#E8F5E9",
+    "text_muted": "#8FA89B",
 }

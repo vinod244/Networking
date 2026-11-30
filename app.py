@@ -4,6 +4,7 @@ Renders live packet feeds, interactive threat analytics, bandwidth charts,
 and security anomaly feeds with custom dark cyber styling.
 """
 
+import sniffer
 import time
 import pandas as pd
 import plotly.express as px
@@ -13,7 +14,13 @@ import streamlit as st
 # Custom Modules
 from config import UI_THEME, SUSPICIOUS_PORTS
 from database import DatabaseManager
-from sniffer import NetworkSniffer, check_privileges, get_network_interfaces
+from sniffer import check_privileges, get_network_interfaces
+from service_manager import (
+    get_sniffer_status,
+    start_background_sniffer,
+    stop_background_sniffer,
+    restart_background_sniffer
+)
 
 # Set Streamlit Page Configuration
 st.set_page_config(
@@ -28,29 +35,29 @@ CUSTOM_CSS = """
 <style>
     /* Dark Theme Backgrounds */
     .stApp {
-        background-color: #0B0F19;
-        color: #E2E8F0;
+        background-color: #090D0B;
+        color: #E8F5E9;
         font-family: 'Inter', system-ui, -apple-system, sans-serif;
     }
     
     /* Sidebar Styling */
     [data-testid="stSidebar"] {
-        background-color: #111827;
-        border-right: 1px solid #1F2937;
+        background-color: #0F1713;
+        border-right: 1px solid #1F352B;
     }
 
     /* Metric Cards */
     .metric-card {
-        background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%);
-        border: 1px solid #334155;
+        background: linear-gradient(135deg, #182620 0%, #141F1A 100%);
+        border: 1px solid #1F352B;
         border-radius: 10px;
         padding: 18px 20px;
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -1px rgba(0, 0, 0, 0.2);
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -1px rgba(0, 0, 0, 0.3);
     }
     .metric-value {
         font-size: 28px;
         font-weight: 700;
-        color: #38BDF8;
+        color: #00E676;
         margin-top: 4px;
         letter-spacing: -0.5px;
     }
@@ -58,8 +65,15 @@ CUSTOM_CSS = """
         font-size: 13px;
         text-transform: uppercase;
         letter-spacing: 0.8px;
-        color: #94A3B8;
+        color: #8FA89B;
         font-weight: 600;
+    }
+
+    /* Table & Dataframe Surface */
+    [data-testid="stDataFrame"], [data-testid="stTable"] {
+        background-color: #141F1A;
+        border: 1px solid #1F352B;
+        border-radius: 8px;
     }
 
     /* Threat Severity Badges */
@@ -71,41 +85,73 @@ CUSTOM_CSS = """
         letter-spacing: 0.5px;
         display: inline-block;
     }
-    .badge-critical { background-color: #7F1D1D; color: #FCA5A5; border: 1px solid #EF4444; }
-    .badge-high { background-color: #7C2D12; color: #FDBA74; border: 1px solid #F97316; }
-    .badge-medium { background-color: #713F12; color: #FDE047; border: 1px solid #EAB308; }
-    .badge-low { background-color: #1E3A8A; color: #93C5FD; border: 1px solid #3B82F6; }
-    .badge-none { background-color: #064E3B; color: #6EE7B7; border: 1px solid #10B981; }
+    .badge-critical { background-color: rgba(255, 59, 92, 0.2); color: #FF3B5C; border: 1px solid #FF3B5C; }
+    .badge-high { background-color: rgba(249, 115, 22, 0.2); color: #FDBA74; border: 1px solid #F97316; }
+    .badge-medium { background-color: rgba(234, 179, 8, 0.2); color: #FDE047; border: 1px solid #EAB308; }
+    .badge-low { background-color: rgba(0, 229, 255, 0.2); color: #00E5FF; border: 1px solid #00E5FF; }
+    .badge-none { background-color: rgba(0, 230, 118, 0.2); color: #00E676; border: 1px solid #00E676; }
 
     /* Custom Alert Banner */
     .alert-banner {
-        background: linear-gradient(90deg, #450A0A 0%, #1E293B 100%);
-        border-left: 4px solid #EF4444;
+        background: linear-gradient(90deg, rgba(255, 59, 92, 0.15) 0%, #141F1A 100%);
+        border-left: 4px solid #FF3B5C;
+        border-top: 1px solid #1F352B;
+        border-right: 1px solid #1F352B;
+        border-bottom: 1px solid #1F352B;
         padding: 14px 18px;
         border-radius: 6px;
         margin-bottom: 15px;
     }
     .alert-title {
         font-weight: 700;
-        color: #F87171;
+        color: #FF3B5C;
         font-size: 15px;
+    }
+
+    /* Secondary Info Banner */
+    .info-banner {
+        background: linear-gradient(90deg, rgba(0, 229, 255, 0.12) 0%, #141F1A 100%);
+        border-left: 4px solid #00E5FF;
+        border-top: 1px solid #1F352B;
+        border-right: 1px solid #1F352B;
+        border-bottom: 1px solid #1F352B;
+        padding: 12px 18px;
+        border-radius: 6px;
+        margin-bottom: 15px;
+        color: #E8F5E9;
+    }
+    .info-banner-title {
+        font-weight: 700;
+        color: #00E5FF;
+        font-size: 14px;
+    }
+    div[data-testid="stAlert"] {
+        background-color: #141F1A;
+        border: 1px solid #1F352B;
+        color: #E8F5E9;
+    }
+    div[data-testid="stAlert"] [data-testid="stMarkdownContainer"] p {
+        color: #E8F5E9;
     }
 
     /* Streamlit Tab Styling */
     .stTabs [data-baseweb="tab-list"] {
         gap: 8px;
-        border-bottom: 1px solid #1E293B;
+        border-bottom: 1px solid #1F352B;
     }
     .stTabs [data-baseweb="tab"] {
         padding: 10px 20px;
         border-radius: 6px 6px 0px 0px;
-        background-color: #1E293B;
-        color: #94A3B8;
+        background-color: #141F1A;
+        color: #8FA89B;
         font-weight: 600;
+        border: 1px solid #1F352B;
+        border-bottom: none;
     }
     .stTabs [aria-selected="true"] {
-        background-color: #0EA5E9 !important;
-        color: #FFFFFF !important;
+        background-color: #00E676 !important;
+        color: #090D0B !important;
+        border-color: #00E676 !important;
     }
 </style>
 """
@@ -115,15 +161,22 @@ st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 db_mgr = DatabaseManager()
 privilege_info = check_privileges()
 
-# Initialize Streamlit Session States
-if "sniffer" not in st.session_state:
-    # Default to SIMULATED mode if scapy/privileges missing, else LIVE
-    initial_mode = "LIVE" if privilege_info["is_admin"] and privilege_info["has_scapy"] else "SIMULATED"
-    st.session_state.sniffer = NetworkSniffer(mode=initial_mode)
-    st.session_state.engine_running = False
-    st.session_state.engine_mode = initial_mode
+# Determine initial preferred mode
+preferred_mode = "LIVE" if privilege_info["is_admin"] and privilege_info["has_scapy"] else "SIMULATED"
 
-sniffer = st.session_state.sniffer
+# Fetch Background Service Status
+srv_status = get_sniffer_status()
+
+# AUTO-START ON UI OPEN: If background sniffer is not running, launch it automatically
+if "auto_started" not in st.session_state:
+    st.session_state.auto_started = True
+    if not srv_status["running"]:
+        start_background_sniffer(mode=preferred_mode)
+        time.sleep(0.8)
+        srv_status = get_sniffer_status()
+
+st.session_state.engine_running = srv_status["running"]
+st.session_state.engine_mode = srv_status.get("mode", preferred_mode)
 
 # Sidebar Configuration Controls
 with st.sidebar:
@@ -150,24 +203,30 @@ with st.sidebar:
     # Start / Stop Engine Controls
     col_btn1, col_btn2 = st.columns(2)
     with col_btn1:
-        if st.button("▶️ Start", use_container_width=True, disabled=st.session_state.engine_running):
-            sniffer.mode = selected_mode
-            sniffer.interface = selected_iface
-            sniffer.start()
-            st.session_state.engine_running = True
+        if st.button("▶️ Start / Resume", use_container_width=True, disabled=srv_status["running"]):
+            start_background_sniffer(mode=selected_mode, interface=selected_iface)
+            time.sleep(0.5)
             st.rerun()
 
     with col_btn2:
-        if st.button("⏹️ Stop", use_container_width=True, disabled=not st.session_state.engine_running):
-            sniffer.stop()
-            st.session_state.engine_running = False
+        if st.button("⏹️ Stop Service", use_container_width=True, disabled=not srv_status["running"]):
+            stop_background_sniffer()
+            time.sleep(0.5)
             st.rerun()
 
     # Status Indicator Badge
-    if st.session_state.engine_running:
-        st.success(f"● ENGINE RUNNING ({selected_mode} MODE)")
+    if srv_status["running"]:
+        st.success(f"● BACKGROUND DAEMON ACTIVE (PID {srv_status['pid']})")
+        st.caption(f"Mode: **{srv_status['mode']}** | Packets: **{srv_status.get('packet_count', 0):,}**")
     else:
-        st.warning("○ ENGINE STOPPED")
+        st.warning("○ SERVICE STOPPED")
+
+    with st.expander("ℹ️ Continuous Background Capture"):
+        st.markdown(
+            "Packet sniffing runs continuously as an independent background service daemon. "
+            "**Closing this browser tab will NOT stop packet monitoring.** When you reopen the dashboard, "
+            "all traffic captured in the background will be displayed."
+        )
 
     st.markdown("---")
     st.subheader("🔍 Filters & Search")
@@ -185,7 +244,10 @@ with st.sidebar:
 
 # System Admin Privilege Notification Banner
 if not privilege_info["is_admin"]:
-    st.info(f"ℹ️ **Demo Mode Active:** {privilege_info['message']}")
+    st.markdown(
+        f'<div class="info-banner"><span class="info-banner-title">ℹ️ Demo Mode Active:</span> {privilege_info["message"]}</div>',
+        unsafe_allow_html=True
+    )
 
 # Fetch Summary Statistics from SQLite
 stats = db_mgr.get_summary_stats()
@@ -220,7 +282,7 @@ with c3:
     """, unsafe_allow_html=True)
 
 with c4:
-    alert_color = "#F87171" if stats['total_alerts'] > 0 else "#34D399"
+    alert_color = "#FF3B5C" if stats['total_alerts'] > 0 else "#00E676"
     st.markdown(f"""
         <div class="metric-card">
             <div class="metric-label">Threat Alerts</div>
@@ -229,12 +291,12 @@ with c4:
     """, unsafe_allow_html=True)
 
 with c5:
-    status_str = "ACTIVE" if st.session_state.engine_running else "IDLE"
-    status_col = "#38BDF8" if st.session_state.engine_running else "#94A3B8"
+    status_str = "DAEMON LIVE" if srv_status["running"] else "SERVICE STOPPED"
+    status_col = "#00E676" if srv_status["running"] else "#8FA89B"
     st.markdown(f"""
         <div class="metric-card">
             <div class="metric-label">Engine Status</div>
-            <div class="metric-value" style="color: {status_col};">{status_str}</div>
+            <div class="metric-value" style="color: {status_col}; font-size: 20px;">{status_str}</div>
         </div>
     """, unsafe_allow_html=True)
 
@@ -337,7 +399,7 @@ with tab_threats:
                             <span class="alert-title">[{alert['formatted_time']}] {alert['alert_tags']}</span>
                             <span class="badge {badge_cls}">{t_level}</span>
                         </div>
-                        <div style="font-size: 13px; color: #CBD5E1; margin-top: 6px;">
+                        <div style="font-size: 13px; color: #8FA89B; margin-top: 6px;">
                             <b>Origin:</b> {alert['src_ip']} → <b>Target:</b> {alert['dst_ip']}:{alert['dst_port'] or 'N/A'} ({alert['protocol']})
                         </div>
                     </div>
@@ -356,10 +418,10 @@ with tab_threats:
                 hole=0.5,
                 color="Severity",
                 color_discrete_map={
-                    "CRITICAL": "#EF4444",
+                    "CRITICAL": "#FF3B5C",
                     "HIGH": "#F97316",
                     "MEDIUM": "#EAB308",
-                    "LOW": "#3B82F6"
+                    "LOW": "#00E5FF"
                 },
                 template="plotly_dark"
             )
@@ -401,12 +463,12 @@ with tab_analytics:
                 template="plotly_dark",
                 line_shape="spline"
             )
-            fig_bw.update_traces(line_color="#0EA5E9", line_width=3)
+            fig_bw.update_traces(line_color="#00E676", line_width=3)
             fig_bw.update_layout(
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
                 xaxis=dict(showgrid=False),
-                yaxis=dict(showgrid=True, gridcolor="#1E293B")
+                yaxis=dict(showgrid=True, gridcolor="#1F352B")
             )
             st.plotly_chart(fig_bw, use_container_width=True)
         else:
@@ -446,7 +508,7 @@ with tab_analytics:
                 labels={"total_bytes": "Total Bytes", "src_ip": "Source IP"},
                 template="plotly_dark",
                 color="total_bytes",
-                color_continuous_scale="Blues"
+                color_continuous_scale=["#141F1A", "#00E676"]
             )
             fig_talkers.update_layout(
                 paper_bgcolor="rgba(0,0,0,0)",
@@ -466,7 +528,7 @@ with tab_analytics:
                 y="frequency",
                 labels={"dst_port_str": "Port Number", "frequency": "Hit Count"},
                 template="plotly_dark",
-                color_discrete_sequence=["#38BDF8"]
+                color_discrete_sequence=["#00E676"]
             )
             fig_ports.update_layout(
                 paper_bgcolor="rgba(0,0,0,0)",
@@ -487,7 +549,7 @@ with tab_diagnostics:
         st.markdown(f"**Operating System:** `{privilege_info['system_os']}`")
         st.markdown(f"**Admin / Root Privileges:** `{privilege_info['is_admin']}`")
         st.markdown(f"**Scapy Library Available:** `{privilege_info['has_scapy']}`")
-        st.markdown(f"**Active Mode:** `{sniffer.mode}`")
+        st.markdown(f"**Active Mode:** `{srv_status.get('mode', 'N/A')}`")
         st.info(privilege_info["message"])
 
     with col_s2:
@@ -526,6 +588,6 @@ with tab_diagnostics:
             st.rerun()
 
 # Auto-Refresh Loop
-if auto_refresh and st.session_state.engine_running:
+if auto_refresh and srv_status["running"]:
     time.sleep(refresh_interval)
     st.rerun()
