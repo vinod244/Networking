@@ -4,6 +4,8 @@ Renders live packet feeds, interactive threat analytics, bandwidth charts,
 and security anomaly feeds with custom dark cyber styling.
 """
 
+import base64
+import os
 import sniffer
 import time
 import pandas as pd
@@ -30,70 +32,96 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+
+@st.cache_data
+def get_base64_image(image_path: str) -> str:
+    """Read an image file and return its base64-encoded string for CSS embedding."""
+    if not os.path.exists(image_path):
+        return ""
+    with open(image_path, "rb") as f:
+        return base64.b64encode(f.read()).decode("utf-8")
+
+
+_bg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "background.jpg")
+_bg_b64 = get_base64_image(_bg_path)
+_bg_style = (
+    f'background-image: linear-gradient(rgba(9, 13, 11, 0.76), rgba(9, 13, 11, 0.86)), '
+    f'url("data:image/jpeg;base64,{_bg_b64}"); '
+    f'background-size: cover; background-position: center; background-attachment: fixed;'
+    if _bg_b64
+    else "background-color: #090D0B;"
+)
+
 # Custom Cyber Dark CSS Styling
-CUSTOM_CSS = """
+CUSTOM_CSS = f"""
 <style>
     /* Dark Theme Backgrounds */
-    .stApp {
-        background-color: #090D0B;
+    .stApp {{
+        {_bg_style}
         color: #E8F5E9;
         font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    }
+    }}
+
+    [data-testid="stHeader"] {{
+        background: transparent;
+    }}
     
     /* Sidebar Styling */
-    [data-testid="stSidebar"] {
-        background-color: #0F1713;
+    [data-testid="stSidebar"] {{
+        background-color: rgba(15, 23, 19, 0.90);
+        backdrop-filter: blur(10px);
         border-right: 1px solid #1F352B;
-    }
+    }}
 
     /* Metric Cards */
-    .metric-card {
-        background: linear-gradient(135deg, #182620 0%, #141F1A 100%);
+    .metric-card {{
+        background: linear-gradient(135deg, rgba(24, 38, 32, 0.88) 0%, rgba(20, 31, 26, 0.92) 100%);
+        backdrop-filter: blur(8px);
         border: 1px solid #1F352B;
         border-radius: 10px;
         padding: 18px 20px;
         box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -1px rgba(0, 0, 0, 0.3);
-    }
-    .metric-value {
+    }}
+    .metric-value {{
         font-size: 28px;
         font-weight: 700;
         color: #00E676;
         margin-top: 4px;
         letter-spacing: -0.5px;
-    }
-    .metric-label {
+    }}
+    .metric-label {{
         font-size: 13px;
         text-transform: uppercase;
         letter-spacing: 0.8px;
         color: #8FA89B;
         font-weight: 600;
-    }
+    }}
 
     /* Table & Dataframe Surface */
-    [data-testid="stDataFrame"], [data-testid="stTable"] {
-        background-color: #141F1A;
+    [data-testid="stDataFrame"], [data-testid="stTable"] {{
+        background-color: rgba(20, 31, 26, 0.92);
         border: 1px solid #1F352B;
         border-radius: 8px;
-    }
+    }}
 
     /* Threat Severity Badges */
-    .badge {
+    .badge {{
         padding: 4px 10px;
         border-radius: 6px;
         font-weight: 700;
         font-size: 11px;
         letter-spacing: 0.5px;
         display: inline-block;
-    }
-    .badge-critical { background-color: rgba(255, 59, 92, 0.2); color: #FF3B5C; border: 1px solid #FF3B5C; }
-    .badge-high { background-color: rgba(249, 115, 22, 0.2); color: #FDBA74; border: 1px solid #F97316; }
-    .badge-medium { background-color: rgba(234, 179, 8, 0.2); color: #FDE047; border: 1px solid #EAB308; }
-    .badge-low { background-color: rgba(0, 229, 255, 0.2); color: #00E5FF; border: 1px solid #00E5FF; }
-    .badge-none { background-color: rgba(0, 230, 118, 0.2); color: #00E676; border: 1px solid #00E676; }
+    }}
+    .badge-critical {{ background-color: rgba(255, 59, 92, 0.2); color: #FF3B5C; border: 1px solid #FF3B5C; }}
+    .badge-high {{ background-color: rgba(249, 115, 22, 0.2); color: #FDBA74; border: 1px solid #F97316; }}
+    .badge-medium {{ background-color: rgba(234, 179, 8, 0.2); color: #FDE047; border: 1px solid #EAB308; }}
+    .badge-low {{ background-color: rgba(0, 229, 255, 0.2); color: #00E5FF; border: 1px solid #00E5FF; }}
+    .badge-none {{ background-color: rgba(0, 230, 118, 0.2); color: #00E676; border: 1px solid #00E676; }}
 
     /* Custom Alert Banner */
-    .alert-banner {
-        background: linear-gradient(90deg, rgba(255, 59, 92, 0.15) 0%, #141F1A 100%);
+    .alert-banner {{
+        background: linear-gradient(90deg, rgba(255, 59, 92, 0.15) 0%, rgba(20, 31, 26, 0.92) 100%);
         border-left: 4px solid #FF3B5C;
         border-top: 1px solid #1F352B;
         border-right: 1px solid #1F352B;
@@ -101,16 +129,16 @@ CUSTOM_CSS = """
         padding: 14px 18px;
         border-radius: 6px;
         margin-bottom: 15px;
-    }
-    .alert-title {
+    }}
+    .alert-title {{
         font-weight: 700;
         color: #FF3B5C;
         font-size: 15px;
-    }
+    }}
 
     /* Secondary Info Banner */
-    .info-banner {
-        background: linear-gradient(90deg, rgba(0, 229, 255, 0.12) 0%, #141F1A 100%);
+    .info-banner {{
+        background: linear-gradient(90deg, rgba(0, 229, 255, 0.12) 0%, rgba(20, 31, 26, 0.92) 100%);
         border-left: 4px solid #00E5FF;
         border-top: 1px solid #1F352B;
         border-right: 1px solid #1F352B;
@@ -119,40 +147,40 @@ CUSTOM_CSS = """
         border-radius: 6px;
         margin-bottom: 15px;
         color: #E8F5E9;
-    }
-    .info-banner-title {
+    }}
+    .info-banner-title {{
         font-weight: 700;
         color: #00E5FF;
         font-size: 14px;
-    }
-    div[data-testid="stAlert"] {
-        background-color: #141F1A;
+    }}
+    div[data-testid="stAlert"] {{
+        background-color: rgba(20, 31, 26, 0.90);
         border: 1px solid #1F352B;
         color: #E8F5E9;
-    }
-    div[data-testid="stAlert"] [data-testid="stMarkdownContainer"] p {
+    }}
+    div[data-testid="stAlert"] [data-testid="stMarkdownContainer"] p {{
         color: #E8F5E9;
-    }
+    }}
 
     /* Streamlit Tab Styling */
-    .stTabs [data-baseweb="tab-list"] {
+    .stTabs [data-baseweb="tab-list"] {{
         gap: 8px;
         border-bottom: 1px solid #1F352B;
-    }
-    .stTabs [data-baseweb="tab"] {
+    }}
+    .stTabs [data-baseweb="tab"] {{
         padding: 10px 20px;
         border-radius: 6px 6px 0px 0px;
-        background-color: #141F1A;
+        background-color: rgba(20, 31, 26, 0.88);
         color: #8FA89B;
         font-weight: 600;
         border: 1px solid #1F352B;
         border-bottom: none;
-    }
-    .stTabs [aria-selected="true"] {
+    }}
+    .stTabs [aria-selected="true"] {{
         background-color: #00E676 !important;
         color: #090D0B !important;
         border-color: #00E676 !important;
-    }
+    }}
 </style>
 """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
