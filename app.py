@@ -34,7 +34,7 @@ st.set_page_config(
 
 
 @st.cache_data
-def get_base64_image(image_path: str) -> str:
+def get_base64_image(image_path: str, mtime: float = 0.0) -> str:
     """Read an image file and return its base64-encoded string for CSS embedding."""
     if not os.path.exists(image_path):
         return ""
@@ -43,9 +43,10 @@ def get_base64_image(image_path: str) -> str:
 
 
 _bg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "background.jpg")
-_bg_b64 = get_base64_image(_bg_path)
+_bg_mtime = os.path.getmtime(_bg_path) if os.path.exists(_bg_path) else 0.0
+_bg_b64 = get_base64_image(_bg_path, _bg_mtime)
 _bg_style = (
-    f'background-image: linear-gradient(rgba(9, 13, 11, 0.76), rgba(9, 13, 11, 0.86)), '
+    f'background-image: linear-gradient(rgba(9, 14, 18, 0.62), rgba(9, 13, 11, 0.74)), '
     f'url("data:image/jpeg;base64,{_bg_b64}"); '
     f'background-size: cover; background-position: center; background-attachment: fixed;'
     if _bg_b64
@@ -181,6 +182,21 @@ CUSTOM_CSS = f"""
         color: #090D0B !important;
         border-color: #00E676 !important;
     }}
+
+    /* Top-Right Three-Dot Settings Popover Button */
+    [data-testid="stPopover"] button {{
+        background-color: rgba(20, 31, 26, 0.92) !important;
+        border: 1px solid #1F352B !important;
+        color: #E8F5E9 !important;
+        border-radius: 8px !important;
+        font-size: 18px !important;
+        font-weight: 700 !important;
+        padding: 4px 12px !important;
+    }}
+    [data-testid="stPopover"] button:hover {{
+        border-color: #00E676 !important;
+        color: #00E676 !important;
+    }}
 </style>
 """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
@@ -194,6 +210,25 @@ preferred_mode = "LIVE" if privilege_info["is_admin"] and privilege_info["has_sc
 
 # Fetch Background Service Status
 srv_status = get_sniffer_status()
+
+
+def reset_total_packets(status: dict, fallback_mode: str) -> None:
+    """Clear stored packets and restart the background sniffer counter from zero."""
+    was_running = status.get("running", False)
+    active_mode = status.get("mode", fallback_mode)
+    if active_mode not in ("LIVE", "SIMULATED"):
+        active_mode = fallback_mode
+    active_iface = status.get("interface", "Default Adapter")
+
+    if was_running:
+        stop_background_sniffer()
+        time.sleep(0.3)
+
+    db_mgr.clear_database()
+
+    if was_running:
+        start_background_sniffer(mode=active_mode, interface=active_iface)
+        time.sleep(0.5)
 
 # AUTO-START ON UI OPEN: If background sniffer is not running, launch it automatically
 if "auto_started" not in st.session_state:
@@ -269,6 +304,31 @@ with st.sidebar:
     st.subheader("🔄 Dashboard Refresh")
     auto_refresh = st.checkbox("Auto-Refresh Dashboard", value=True)
     refresh_interval = st.slider("Refresh Interval (sec)", min_value=1, max_value=10, value=2)
+
+# Top Dashboard Header Bar with Three-Dot Settings Menu
+col_hdr, col_menu = st.columns([15, 1])
+with col_hdr:
+    st.markdown("### 🛡️ Enterprise Network Traffic Analyzer")
+with col_menu:
+    if hasattr(st, "popover"):
+        with st.popover("⋮", help="Dashboard Settings & Packet Reset"):
+            st.markdown("**Dashboard Settings**")
+            st.caption("Restart the packet counter and clear recorded traffic.")
+            if st.button("🔄 Restart Total Packets", key="top_menu_reset_packets", type="primary", use_container_width=True):
+                reset_total_packets(srv_status, preferred_mode)
+                st.session_state.packet_reset_notice = True
+                st.rerun()
+    else:
+        if st.button("⋮", key="top_menu_reset_packets", help="Restart Total Packets"):
+            reset_total_packets(srv_status, preferred_mode)
+            st.session_state.packet_reset_notice = True
+            st.rerun()
+
+if st.session_state.pop("packet_reset_notice", False):
+    if hasattr(st, "toast"):
+        st.toast("Total packets restarted from 0.", icon="🔄")
+    else:
+        st.success("Total packets restarted from 0.")
 
 # System Admin Privilege Notification Banner
 if not privilege_info["is_admin"]:
@@ -611,8 +671,8 @@ with tab_diagnostics:
 
         st.markdown("---")
         if st.button("🗑️ Clear All Packet Records", type="secondary", use_container_width=True):
-            db_mgr.clear_database()
-            st.success("Database cleared successfully.")
+            reset_total_packets(srv_status, preferred_mode)
+            st.session_state.packet_reset_notice = True
             st.rerun()
 
 # Auto-Refresh Loop
